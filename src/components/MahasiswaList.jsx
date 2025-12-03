@@ -11,6 +11,7 @@ import {
   Button,
   Typography,
   Box,
+  Chip,
 } from "@mui/material";
 import VisibilityIcon from "@mui/icons-material/Visibility";
 
@@ -80,6 +81,14 @@ const MahasiswaList = ({ data, onPreview }) => {
                 Ponsel
               </TableCell>
               <TableCell
+                sx={{
+                  width: { xs: "auto", md: "140px" },
+                  fontSize: { xs: "0.813rem", sm: "0.875rem" },
+                }}
+              >
+                Status
+              </TableCell>
+              <TableCell
                 align="center"
                 sx={{
                   width: { xs: "auto", md: "100px" },
@@ -93,7 +102,7 @@ const MahasiswaList = ({ data, onPreview }) => {
           <TableBody>
             {data.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={6} align="center" sx={{ py: 4 }}>
+                <TableCell colSpan={7} align="center" sx={{ py: 4 }}>
                   <Typography color="text.secondary">
                     Tidak ada data yang ditemukan
                   </Typography>
@@ -132,6 +141,32 @@ const MahasiswaList = ({ data, onPreview }) => {
                       sx={{ whiteSpace: "normal", wordWrap: "break-word" }}
                     >
                       {mahasiswa.ponsel || "-"}
+                    </TableCell>
+                    <TableCell
+                      sx={{ whiteSpace: "normal", wordWrap: "break-word" }}
+                    >
+                      {mahasiswa.statusDAAK ? (
+                        <Chip
+                          label={mahasiswa.statusDAAK}
+                          size="small"
+                          color={
+                            mahasiswa.statusDAAK
+                              ?.toLowerCase()
+                              .includes("selesai")
+                              ? "success"
+                              : mahasiswa.statusDAAK
+                                  ?.toLowerCase()
+                                  .includes("revisi")
+                              ? "error"
+                              : "warning"
+                          }
+                          sx={{ fontWeight: 600 }}
+                        />
+                      ) : (
+                        <Typography variant="body2" color="text.secondary">
+                          -
+                        </Typography>
+                      )}
                     </TableCell>
                     <TableCell
                       align="center"

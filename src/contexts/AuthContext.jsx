@@ -23,6 +23,14 @@ export const AuthProvider = ({ children }) => {
     if (savedUser) {
       try {
         const parsedUser = JSON.parse(savedUser);
+        
+        // Check if picture cache is still valid (24 hours)
+        if (parsedUser.pictureExpiry && Date.now() > parsedUser.pictureExpiry) {
+          // Picture cache expired, remove it untuk refresh nanti
+          parsedUser.picture = null;
+          parsedUser.pictureExpiry = null;
+        }
+        
         setUser(parsedUser);
       } catch (error) {
         console.error("Error parsing saved user:", error);
@@ -46,6 +54,7 @@ export const AuthProvider = ({ children }) => {
         picture: decoded.picture,
         role: role,
         token: credential,
+        pictureExpiry: Date.now() + 24 * 60 * 60 * 1000, // Cache picture untuk 24 jam
       };
 
       setUser(userData);

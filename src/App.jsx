@@ -29,7 +29,7 @@ import KonfirmasiDashboard from "./components/KonfirmasiDashboard";
 
 function App() {
   const { isAuthenticated, user, isMahasiswa, isAdmin } = useAuth();
-  const [currentView, setCurrentView] = useState("preview"); // "preview" or "konfirmasi"
+  const [currentView, setCurrentView] = useState(isAdmin ? "konfirmasi" : "preview"); // Default ke "konfirmasi" untuk admin, "preview" untuk mahasiswa
   const [mahasiswaData, setMahasiswaData] = useState([]);
   const [filteredData, setFilteredData] = useState([]);
   const [selectedMahasiswa, setSelectedMahasiswa] = useState(null);
@@ -155,7 +155,7 @@ function App() {
             // Admin: Tampilkan dengan tab navigation
             <Container
               maxWidth="xl"
-              sx={{ py: { xs: 2, sm: 3 }, px: { xs: 1, sm: 2, md: 3 } }}
+              sx={{ py: { xs: 1, sm: 1.5, md: 2 }, px: { xs: 1, sm: 2, md: 3 } }}
             >
               {/* Preview View */}
               {currentView === "preview" && (

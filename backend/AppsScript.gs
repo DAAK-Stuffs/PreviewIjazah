@@ -16,7 +16,8 @@
 
 // Konfigurasi
 const SHEET_NAME = "November2025"; // Sesuaikan dengan nama sheet Anda
-const CACHE_DURATION = 300; // Cache selama 5 menit (dalam detik)
+const CACHE_DURATION = 60; // Cache selama 1 menit (dalam detik) - reduce untuk development
+const REQUEST_DELAY_MS = 500; // Delay antara requests untuk avoid rate limiting
 
 /**
  * Handle GET request
@@ -25,18 +26,46 @@ function doGet(e) {
   try {
     const params = e.parameter;
 
+    // Clear cache parameter
+    if (params.clearCache === "true") {
+      const cache = CacheService.getScriptCache();
+      cache.removeAll(["all_mahasiswa_data"]);
+      return createJsonResponse({
+        success: true,
+        message: "Cache cleared",
+      });
+    }
+
+    // Get ijazah dan transkrip by NIM atau email
+    if (params.action === "getDocuments") {
+      const nim = params.nim;
+      const email = params.email;
+      const data = getDocumentsByNimOrEmail(nim, email);
+      return createJsonResponse({
+        success: true,
+        data: data,
+      });
+    }
+
     // Jika ada parameter nim, cari data spesifik mahasiswa
     if (params.nim) {
       const data = getMahasiswaByNim(params.nim);
-      return createJsonResponse(data);
+      return createJsonResponse({
+        success: true,
+        data: data,
+      });
     }
 
     // Jika tidak ada parameter, return semua data
     const allData = getAllMahasiswaData();
-    return createJsonResponse(allData);
+    return createJsonResponse({
+      success: true,
+      data: allData,
+    });
   } catch (error) {
     return createJsonResponse(
       {
+        success: false,
         error: true,
         message: error.message,
       },
@@ -147,13 +176,39 @@ function getMahasiswaByNim(nim) {
 }
 
 /**
- * Buat response JSON dengan CORS headers
+ * Get ijazah dan transkrip by NIM atau email
+ * Returns: { linkIjazah, linkTn, nama, nim, email }
+ */
+function getDocumentsByNimOrEmail(nim, email) {
+  const allData = getAllMahasiswaData();
+  
+  let mahasiswa = null;
+  
+  if (nim) {
+    mahasiswa = allData.find((m) => m.nim === nim);
+  } else if (email) {
+    mahasiswa = allData.find((m) => m.email.toLowerCase() === email.toLowerCase());
+  }
+  
+  if (!mahasiswa) {
+    throw new Error("Mahasiswa tidak ditemukan");
+  }
+  
+  return {
+    nama: mahasiswa.nama || "",
+    nim: mahasiswa.nim || "",
+    email: mahasiswa.email || "",
+    linkDriveIjazah: mahasiswa.linkIjazah || "",
+    linkDriveTranskrip: mahasiswa.linkTn || "",
+  };
+}
+
+/**
+ * Buat response JSON dengan format yang tepat
  */
 function createJsonResponse(data, statusCode = 200) {
   const output = ContentService.createTextOutput(JSON.stringify(data));
   output.setMimeType(ContentService.MimeType.JSON);
-
-  // Tambahkan CORS headers
   return output;
 }
 
@@ -179,9 +234,10 @@ function testGetByNim() {
 
 /**
  * Clear cache manually
+ * Panggil function ini dari Apps Script Editor jika terjadi error 429 (rate limit)
  */
 function clearCache() {
   const cache = CacheService.getScriptCache();
   cache.removeAll(["all_mahasiswa_data"]);
-  Logger.log("Cache cleared");
+  Logger.log("Cache cleared successfully");
 }

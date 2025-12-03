@@ -58,6 +58,8 @@ function doPost(e) {
     switch (action) {
       case "updateStatus":
         return updateStatusPengajuan(params.rowIndex, params.status);
+      case "updateStatusToSelesai":
+        return updateStatusToSelesai(params.nim || params.rowIndex);
       case "updateRow":
         return updateFullRow(params.rowIndex, params.data);
       case "createPengajuan":
@@ -95,10 +97,11 @@ function getAllConfirmationData() {
     const dataRange = sheet.getRange(2, 1, lastRow - 1, lastCol);
     const values = dataRange.getValues();
 
-    // Mapping kolom sesuai spreadsheet aktual (10 kolom A-J):
-    // A=Timestamp, B=Email Address, C=NIM, D=Nama, E=Nomor WhatsApp Konfirmasi,
-    // F=Persetujuan Data Ijazah, G=(kolom G), H=Detail Revisi (Point Point Revisi),
-    // I=Berkas Pendukung R (link Google Drive), J=Status Pengajuan
+    // Mapping kolom sesuai spreadsheet aktual:
+    // A=Timestamp, B=Email Address, C=NIM, D=Nama, E=Nomor WhatsApp,
+    // F=Konfirmasi Revisi (Ada/Tidak Ada), G=Persetujuan Data Ijazah (checkbox text),
+    // H=Detail Revisi, I=Berkas Pendukung (link), J=Catatan Admin (admin notes to mahasiswa),
+    // K=(reserved), L=(reserved), M=(reserved), N=Status DAAK (latest status column - primary status display)
     const result = values
       .map((row, index) => {
         return {
@@ -108,11 +111,15 @@ function getAllConfirmationData() {
           nim: row[2] || "", // C
           nama: row[3] || "", // D
           nomorWa: row[4] || "", // E
-          persetujuanDataIjazah: row[5] || "", // F
-          kolomG: row[6] || "", // G (kolom tidak diketahui)
+          konfirmasiRevisi: row[5] || "", // F - Konfirmasi Revisi (Ada/Tidak Ada)
+          persetujuanDataIjazah: row[6] || "", // G - Persetujuan Data Ijazah (checkbox text)
           detailRevisi: row[7] || "", // H - Detail Revisi
           berkasPendukung: row[8] || "", // I - Berkas Pendukung (link)
-          statusPengajuan: row[9] || "", // J - Status Pengajuan (admin edit)
+          statusPengajuan: row[9] || "", // J - Catatan Admin (notes for mahasiswa)
+          kolomK: row[10] || "", // K (reserved)
+          kolomL: row[11] || "", // L (reserved)
+          kolomM: row[12] || "", // M (reserved)
+          statusDAAK: row[13] || "", // N - Status DAAK (latest status from column N)
         };
       })
       .filter((item) => item.nim); // Filter empty rows
@@ -120,6 +127,28 @@ function getAllConfirmationData() {
     return createResponse(true, "Data retrieved successfully", result);
   } catch (error) {
     return createResponse(false, error.toString(), null);
+  }
+}
+
+/**
+ * Helper: Find row index by NIM
+ */
+function findRowByNim(nim) {
+  try {
+    const sheet =
+      SpreadsheetApp.openById(SPREADSHEET_ID).getSheetByName(SHEET_NAME);
+    const lastRow = sheet.getLastRow();
+
+    for (let i = 2; i <= lastRow; i++) {
+      if (sheet.getRange(i, 3).getValue() === nim) {
+        return i;
+      }
+    }
+
+    return null;
+  } catch (error) {
+    Logger.log("Error finding row by NIM: " + error.toString());
+    return null;
   }
 }
 
@@ -152,25 +181,49 @@ function getDataByNim(nim) {
 }
 
 /**
- * Update Status Pengajuan (Kolom J) only
+ * Update Catatan Admin (Kolom J) and set status to 'Ada catatan' (Kolom N) by NIM
  */
-function updateStatusPengajuan(rowIndex, newStatus) {
+function updateStatusPengajuan(rowIndexOrNim, newStatus) {
   try {
     const sheet =
       SpreadsheetApp.openById(SPREADSHEET_ID).getSheetByName(SHEET_NAME);
+
+    // Determine if input is rowIndex or NIM
+    let rowIndex = rowIndexOrNim;
+    if (typeof rowIndexOrNim === "string") {
+      // Input is NIM
+      rowIndex = findRowByNim(rowIndexOrNim);
+      if (!rowIndex) {
+        return createResponse(false, "Data dengan NIM " + rowIndexOrNim + " tidak ditemukan", null);
+      }
+    }
 
     // Validasi rowIndex
     if (rowIndex <= 1) {
       return createResponse(false, "Cannot update header row", null);
     }
 
-    // Kolom J (Status Pengajuan) = kolom ke-10
-    const statusCell = sheet.getRange(rowIndex, 10);
-    statusCell.setValue(newStatus);
+    // Get existing row to check current status
+    const existingRow = sheet.getRange(rowIndex, 1, 1, 14).getValues()[0];
+    const currentStatus = existingRow[13]; // Kolom N
 
-    return createResponse(true, "Status pengajuan updated successfully", {
+    // Jika sudah 'Selesai', jangan ubah
+    if (currentStatus === "Selesai") {
+      return createResponse(false, "Data sudah selesai dan tidak bisa diubah", null);
+    }
+
+    // Kolom J (Catatan Admin) = kolom ke-10
+    const catatanCell = sheet.getRange(rowIndex, 10);
+    catatanCell.setValue(newStatus);
+
+    // Kolom N (Status) = kolom ke-14
+    const statusCell = sheet.getRange(rowIndex, 14);
+    statusCell.setValue("Ada catatan");
+
+    return createResponse(true, "Catatan admin updated successfully", {
       rowIndex: parseInt(rowIndex),
-      statusPengajuan: newStatus,
+      catatanAdmin: newStatus,
+      statusDAAK: "Ada catatan",
       timestamp: new Date().toISOString(),
     });
   } catch (error) {
@@ -179,27 +232,37 @@ function updateStatusPengajuan(rowIndex, newStatus) {
 }
 
 /**
- * Update full row data (jika perlu update kolom lain juga)
+ * Update full row data by NIM (jika perlu update kolom lain juga)
  */
-function updateFullRow(rowIndex, data) {
+function updateFullRow(nimOrRowIndex, data) {
   try {
     const sheet =
       SpreadsheetApp.openById(SPREADSHEET_ID).getSheetByName(SHEET_NAME);
+
+    // Determine if input is rowIndex or NIM
+    let rowIndex = nimOrRowIndex;
+    if (typeof nimOrRowIndex === "string") {
+      // Input is NIM
+      rowIndex = findRowByNim(nimOrRowIndex);
+      if (!rowIndex) {
+        return createResponse(false, "Data dengan NIM " + nimOrRowIndex + " tidak ditemukan", null);
+      }
+    }
 
     // Validasi rowIndex
     if (rowIndex <= 1) {
       return createResponse(false, "Cannot update header row", null);
     }
 
-    // Build row array (10 kolom A-J)
+    // Build row array (14 kolom A-N)
     const updatedRow = [
       data.timestamp || new Date().toLocaleString("id-ID"), // A
       data.emailAddress || "", // B
       data.nim || "", // C
       data.nama || "", // D
-      data.nomorWA || "", // E
-      data.persetujuanDataIjazah || "", // F
-      data.kolomG || "", // G
+      data.nomorWa || "", // E
+      data.konfirmasiRevisi || "", // F - Konfirmasi Revisi
+      data.persetujuanDataIjazah || "", // G - Persetujuan Data Ijazah
       data.detailRevisi || "", // H
       data.berkasPendukung || "", // I
       data.statusPengajuan || "", // J
@@ -236,18 +299,22 @@ function createPengajuan(data) {
       );
     }
 
-    // Build new row dengan timestamp (10 kolom A-J)
+    // Build new row dengan timestamp (14 kolom A-N)
     const newRow = [
       new Date().toLocaleString("id-ID"), // A: Timestamp
       data.email || "", // B: Email Address
       data.nim || "", // C: NIM
       data.nama || "", // D: Nama
-      data.nomorWA || "", // E: Nomor WA
-      data.persetujuanDataIjazah || "Ada Revisi", // F: Persetujuan Data
-      "", // G: Kolom G (kosong/tidak diketahui)
+      data.nomorWa || "", // E: Nomor WA
+      data.konfirmasiRevisi || "Tidak Ada Revisi", // F: Konfirmasi Revisi
+      data.persetujuanDataIjazah || "", // G: Persetujuan Data Ijazah (checkbox text)
       data.detailRevisi || "", // H: Detail Revisi
       data.berkasPendukung || "", // I: Berkas Pendukung (link)
-      "Menunggu Review", // J: Status Pengajuan (default)
+      "", // J: Catatan Admin (will be filled by admin)
+      "", // K: (reserved)
+      "", // L: (reserved)
+      "", // M: (reserved)
+      "Sedang diproses", // N: Status DAAK (initial status)
     ];
 
     // Append row
@@ -268,21 +335,34 @@ function createPengajuan(data) {
 }
 
 /**
- * Update pengajuan (for mahasiswa to edit their own submission)
+ * Update pengajuan by NIM (for mahasiswa to edit their own submission)
  * Similar to updateFullRow but preserves some admin-only fields
  */
-function updatePengajuan(rowIndex, data) {
+function updatePengajuan(nimOrRowIndex, data) {
   try {
     const sheet =
       SpreadsheetApp.openById(SPREADSHEET_ID).getSheetByName(SHEET_NAME);
+
+    // Determine if input is rowIndex or NIM
+    let rowIndex = nimOrRowIndex;
+    if (typeof nimOrRowIndex === "string") {
+      // Input is NIM
+      rowIndex = findRowByNim(nimOrRowIndex);
+      if (!rowIndex) {
+        return createResponse(false, "Data dengan NIM " + nimOrRowIndex + " tidak ditemukan", null);
+      }
+    }
 
     // Validasi rowIndex
     if (rowIndex <= 1) {
       return createResponse(false, "Cannot update header row", null);
     }
 
-    // Get existing data to preserve admin fields (10 kolom A-J)
-    const existingRow = sheet.getRange(rowIndex, 1, 1, 10).getValues()[0];
+    // Get existing data to preserve admin fields
+    const existingRow = sheet.getRange(rowIndex, 1, 1, 14).getValues()[0];
+
+    // Hanya ubah ke 'Sedang diproses' jika sebelumnya bukan 'Selesai'
+    const newStatus = existingRow[13] === "Selesai" ? "Selesai" : "Sedang diproses";
 
     // Update only mahasiswa-editable fields
     const updatedRow = [
@@ -290,12 +370,16 @@ function updatePengajuan(rowIndex, data) {
       existingRow[1], // B: Email Address (preserve)
       data.nim || existingRow[2], // C: NIM
       data.nama || existingRow[3], // D: Nama
-      data.nomorWA || existingRow[4], // E: Nomor WA
-      data.persetujuanDataIjazah || existingRow[5], // F: Persetujuan Data
-      existingRow[6], // G: Kolom G (preserve)
+      data.nomorWa || existingRow[4], // E: Nomor WA
+      data.konfirmasiRevisi || existingRow[5], // F: Konfirmasi Revisi
+      data.persetujuanDataIjazah || existingRow[6], // G: Persetujuan Data Ijazah
       data.detailRevisi || existingRow[7], // H: Detail Revisi
       data.berkasPendukung || existingRow[8], // I: Berkas Pendukung
-      existingRow[9], // J: Status Pengajuan (preserve - admin only)
+      existingRow[9], // J: Catatan Admin (preserve - admin only)
+      existingRow[10], // K: (preserve)
+      existingRow[11], // L: (preserve)
+      existingRow[12], // M: (preserve)
+      newStatus, // N: Status DAAK - set to 'Sedang diproses' unless already 'Selesai'
     ];
 
     // Update the row
@@ -304,6 +388,43 @@ function updatePengajuan(rowIndex, data) {
     return createResponse(true, "Pengajuan updated successfully", {
       rowIndex: parseInt(rowIndex),
       data: data,
+      timestamp: new Date().toISOString(),
+    });
+  } catch (error) {
+    return createResponse(false, error.toString(), null);
+  }
+}
+
+/**
+ * Update Status DAAK to 'Selesai' by NIM - Mark as completed by admin
+ */
+function updateStatusToSelesai(rowIndexOrNim) {
+  try {
+    const sheet =
+      SpreadsheetApp.openById(SPREADSHEET_ID).getSheetByName(SHEET_NAME);
+
+    // Determine if input is rowIndex or NIM
+    let rowIndex = rowIndexOrNim;
+    if (typeof rowIndexOrNim === "string") {
+      // Input is NIM
+      rowIndex = findRowByNim(rowIndexOrNim);
+      if (!rowIndex) {
+        return createResponse(false, "Data dengan NIM " + rowIndexOrNim + " tidak ditemukan", null);
+      }
+    }
+
+    // Validasi rowIndex
+    if (rowIndex <= 1) {
+      return createResponse(false, "Cannot update header row", null);
+    }
+
+    // Kolom N (Status) = kolom ke-14
+    const statusCell = sheet.getRange(rowIndex, 14);
+    statusCell.setValue("Selesai");
+
+    return createResponse(true, "Status updated to Selesai successfully", {
+      rowIndex: parseInt(rowIndex),
+      statusDAAK: "Selesai",
       timestamp: new Date().toISOString(),
     });
   } catch (error) {
@@ -416,7 +537,7 @@ function testCreateWithFile() {
     nim: "21.91.0001",
     nama: "Test User",
     email: "test@example.com",
-    nomorWA: "081234567890",
+    nomorWa: "081234567890",
     persetujuanDataIjazah: "Ada Revisi",
     detailRevisi: "Test revisi dengan file",
     berkasPendukung: "https://drive.google.com/file/d/xxxxx/view",

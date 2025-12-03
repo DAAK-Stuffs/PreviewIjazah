@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState, useMemo } from "react";
 import {
   AppBar,
   Toolbar,
@@ -8,15 +8,38 @@ import {
   Avatar,
   Button,
   Chip,
+  IconButton,
+  Menu,
+  MenuItem,
 } from "@mui/material";
 import SchoolIcon from "@mui/icons-material/School";
 import LogoutIcon from "@mui/icons-material/Logout";
-import AdminPanelSettingsIcon from "@mui/icons-material/AdminPanelSettings";
 import PersonIcon from "@mui/icons-material/Person";
+import MenuIcon from "@mui/icons-material/Menu";
+import AdminPanelSettingsIcon from "@mui/icons-material/AdminPanelSettings";
 import { useAuth } from "../contexts/AuthContext";
 
 const Header = () => {
   const { user, logout, isAdmin } = useAuth();
+  const [anchorEl, setAnchorEl] = useState(null);
+  const open = Boolean(anchorEl);
+
+  // Memoize picture URL untuk avoid re-rendering avatar dengan URL baru setiap kali
+  // Ini mengurangi network requests ke Google's CDN untuk profile picture
+  const memoizedPictureUrl = useMemo(() => user?.picture, [user?.picture]);
+
+  const handleMenuOpen = (event) => {
+    setAnchorEl(event.currentTarget);
+  };
+
+  const handleMenuClose = () => {
+    setAnchorEl(null);
+  };
+
+  const handleLogout = () => {
+    handleMenuClose();
+    logout();
+  };
 
   return (
     <AppBar position="static" color="default" elevation={0}>
@@ -24,7 +47,7 @@ const Header = () => {
         sx={{
           py: { xs: 0.5, sm: 1 },
           px: { xs: 1, sm: 2 },
-          flexWrap: { xs: "wrap", md: "nowrap" },
+          minHeight: { xs: 56, sm: 64 },
         }}
       >
         {/* Left side - Logo & Title */}
@@ -32,11 +55,7 @@ const Header = () => {
           direction="row"
           spacing={{ xs: 1, sm: 2 }}
           alignItems="center"
-          sx={{
-            flexGrow: 1,
-            minWidth: { xs: "100%", md: "auto" },
-            mb: { xs: 1, md: 0 },
-          }}
+          sx={{ flexGrow: 1 }}
         >
           <Box
             sx={{
@@ -47,6 +66,7 @@ const Header = () => {
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
+              flexShrink: 0,
             }}
           >
             <SchoolIcon
@@ -57,9 +77,9 @@ const Header = () => {
             <Typography
               variant="h6"
               fontWeight={700}
-              sx={{ fontSize: { xs: "1rem", sm: "1.25rem" } }}
+              sx={{ fontSize: { xs: "0.938rem", sm: "1.1rem" } }}
             >
-              Preview Ijazah Mahasiswa
+              Preview Ijazah
             </Typography>
             <Typography
               variant="caption"
@@ -69,65 +89,107 @@ const Header = () => {
                 fontSize: { xs: "0.7rem", sm: "0.75rem" },
               }}
             >
-              Sistem Manajemen dan Preview Dokumen Akademik
+              Manajemen Dokumen Akademik
             </Typography>
           </Box>
         </Stack>
 
-        {/* Right side - User info & Logout */}
-        <Stack direction="row" spacing={{ xs: 1, sm: 2 }} alignItems="center">
-          {/* User Info */}
+        {/* Right side - User Menu */}
+        <Box sx={{ display: "flex", alignItems: "center", gap: { xs: 0.5, sm: 1 } }}>
+          {/* Desktop View */}
           <Stack
             direction="row"
-            spacing={{ xs: 0.5, sm: 1.5 }}
+            spacing={1.5}
             alignItems="center"
+            sx={{ display: { xs: "none", sm: "flex" } }}
           >
             <Avatar
-              src={user?.picture}
+              src={memoizedPictureUrl}
               alt={user?.name}
-              sx={{ width: { xs: 32, sm: 40 }, height: { xs: 32, sm: 40 } }}
+              sx={{ width: 36, height: 36 }}
+              referrerPolicy="no-referrer"
             />
-            <Box sx={{ display: { xs: "none", sm: "block" } }}>
+            <Box>
               <Typography
-                variant="subtitle2"
+                variant="body2"
                 fontWeight={600}
-                sx={{ fontSize: { xs: "0.813rem", sm: "0.875rem" } }}
+                sx={{ fontSize: "0.813rem" }}
               >
                 {user?.name}
               </Typography>
               <Chip
                 icon={
                   isAdmin ? (
-                    <AdminPanelSettingsIcon sx={{ fontSize: 16 }} />
+                    <AdminPanelSettingsIcon sx={{ fontSize: 14 }} />
                   ) : (
-                    <PersonIcon sx={{ fontSize: 16 }} />
+                    <PersonIcon sx={{ fontSize: 14 }} />
                   )
                 }
                 label={isAdmin ? "Admin" : "Mahasiswa"}
                 size="small"
                 color={isAdmin ? "primary" : "secondary"}
-                sx={{ height: 20, fontSize: "0.7rem" }}
+                sx={{ height: 20, fontSize: "0.65rem" }}
               />
             </Box>
+            <Button
+              variant="outlined"
+              color="error"
+              startIcon={<LogoutIcon />}
+              onClick={logout}
+              size="small"
+              sx={{ fontSize: "0.75rem", px: 1.5 }}
+            >
+              Logout
+            </Button>
           </Stack>
 
-          {/* Logout Button */}
-          <Button
-            variant="outlined"
-            color="error"
-            startIcon={
-              <LogoutIcon sx={{ display: { xs: "none", sm: "inline-flex" } }} />
-            }
-            onClick={logout}
+          {/* Mobile View - Menu Button */}
+          <IconButton
+            sx={{ display: { xs: "flex", sm: "none" } }}
+            onClick={handleMenuOpen}
             size="small"
-            sx={{
-              fontSize: { xs: "0.75rem", sm: "0.813rem" },
-              px: { xs: 1, sm: 2 },
+          >
+            <MenuIcon />
+          </IconButton>
+          <Menu
+            anchorEl={anchorEl}
+            open={open}
+            onClose={handleMenuClose}
+            anchorOrigin={{
+              vertical: "bottom",
+              horizontal: "right",
+            }}
+            transformOrigin={{
+              vertical: "top",
+              horizontal: "right",
             }}
           >
-            Logout
-          </Button>
-        </Stack>
+            <MenuItem disabled>
+              <Stack spacing={0.5}>
+                <Typography variant="body2" fontWeight={600}>
+                  {user?.name}
+                </Typography>
+                <Chip
+                  icon={
+                    isAdmin ? (
+                      <AdminPanelSettingsIcon sx={{ fontSize: 14 }} />
+                    ) : (
+                      <PersonIcon sx={{ fontSize: 14 }} />
+                    )
+                  }
+                  label={isAdmin ? "Admin" : "Mahasiswa"}
+                  size="small"
+                  color={isAdmin ? "primary" : "secondary"}
+                  sx={{ height: 20, width: "fit-content", fontSize: "0.65rem" }}
+                />
+              </Stack>
+            </MenuItem>
+            <MenuItem onClick={handleLogout}>
+              <LogoutIcon sx={{ mr: 1, fontSize: 18 }} />
+              <Typography variant="body2">Logout</Typography>
+            </MenuItem>
+          </Menu>
+        </Box>
       </Toolbar>
     </AppBar>
   );

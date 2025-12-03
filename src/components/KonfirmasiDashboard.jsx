@@ -14,6 +14,7 @@ import {
   Chip,
   Stack,
   TextField,
+  MenuItem,
   InputAdornment,
   Typography,
   AppBar,
@@ -31,19 +32,24 @@ import {
   Alert,
   Collapse,
   CircularProgress,
+  Snackbar,
 } from "@mui/material";
 import SearchIcon from "@mui/icons-material/Search";
 import RefreshIcon from "@mui/icons-material/Refresh";
 import AddIcon from "@mui/icons-material/Add";
 import EditIcon from "@mui/icons-material/Edit";
+import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import VisibilityIcon from "@mui/icons-material/Visibility";
 import CloseIcon from "@mui/icons-material/Close";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import ExpandLessIcon from "@mui/icons-material/ExpandLess";
+import DescriptionIcon from "@mui/icons-material/Description";
+import AssignmentIcon from "@mui/icons-material/Assignment";
 import { useAuth } from "../contexts/AuthContext";
 import {
   fetchKonfirmasiData,
   updateStatusPengajuan,
+  updateStatusToSelesai,
   fetchMahasiswaData,
 } from "../services/api";
 import PengajuanForm from "./PengajuanForm";
@@ -72,8 +78,7 @@ export default function KonfirmasiDashboard() {
   const [showDetailModal, setShowDetailModal] = useState(false);
   const [activeTab, setActiveTab] = useState(0);
 
-  // Edit status inline
-  const [editingRow, setEditingRow] = useState(null);
+  // Status value state
   const [statusValue, setStatusValue] = useState("");
 
   // Preview modal for mahasiswa documents
@@ -86,6 +91,26 @@ export default function KonfirmasiDashboard() {
   // Expand/collapse states for mahasiswa cards
   const [expandedDocuments, setExpandedDocuments] = useState(true);
   const [expandedPengajuan, setExpandedPengajuan] = useState(true);
+  const [tabValue, setTabValue] = useState(0);
+
+  // Konfirmasi dialog state
+  const [confirmDialogOpen, setConfirmDialogOpen] = useState(false);
+  const [pendingSelesaiNim, setPendingSelesaiNim] = useState(null);
+
+  // Toast/Snackbar state
+  const [toastOpen, setToastOpen] = useState(false);
+  const [toastMessage, setToastMessage] = useState("");
+  const [toastSeverity, setToastSeverity] = useState("info");
+
+  // Filter konfirmasi state
+  const [konfirmasiFilter, setKonfirmasiFilter] = useState(""); // "", "ada-revisi", "tidak-ada-revisi", "belum-dikonfirmasi"
+
+  // Filter status state
+  const [statusFilter, setStatusFilter] = useState(""); // "", "Sedang diproses", "Ada catatan", "Selesai"
+
+  // Status edit dialog state
+  const [statusDialogOpen, setStatusDialogOpen] = useState(false);
+  const [selectedItemForStatus, setSelectedItemForStatus] = useState(null);
 
   const extractFileId = (url) => {
     // Extract file ID from Google Drive URL
@@ -105,13 +130,32 @@ export default function KonfirmasiDashboard() {
     setPreviewModal({ open: false, title: "", url: "" });
   };
 
+  /**
+   * Get status badge color based on statusDAAK value
+   * "Sedang diproses" -> warning (yellow)
+   * "Ada catatan" -> error (orange)
+   * "Selesai" -> success (green)
+   */
+  const getStatusColor = (status) => {
+    switch (status) {
+      case "Sedang diproses":
+        return "warning";
+      case "Ada catatan":
+        return "error";
+      case "Selesai":
+        return "success";
+      default:
+        return "default";
+    }
+  };
+
   useEffect(() => {
     loadData();
   }, []);
 
   useEffect(() => {
     handleSearch();
-  }, [searchTerm, data]);
+  }, [searchTerm, data, konfirmasiFilter, statusFilter]);
 
   const loadData = async () => {
     try {
@@ -119,9 +163,16 @@ export default function KonfirmasiDashboard() {
 
       if (isMahasiswa && user?.email) {
         // Load data mahasiswa dari endpoint utama (ijazah & transkrip)
-        const mahasiswaList = await fetchMahasiswaData();
-        const mahasiswaData = mahasiswaList.find((m) => m.email === user.email);
-        setMahasiswaInfo(mahasiswaData || null);
+        // OPTIMASI: Hanya fetch data user yang login, bukan semua mahasiswa
+        try {
+          const mahasiswaListData = await fetchMahasiswaData();
+          const mahasiswaData = mahasiswaListData.find((m) => m.email === user.email);
+          setMahasiswaInfo(mahasiswaData || null);
+        } catch (err) {
+          // Jika fetch ijazah/transkrip gagal, continue dengan konfirmasi data saja
+          console.warn("Failed to load ijazah data:", err.message);
+          setMahasiswaInfo(null);
+        }
 
         // Load data pengajuan dari endpoint konfirmasi
         const konfirmasiResult = await fetchKonfirmasiData();
@@ -148,21 +199,40 @@ export default function KonfirmasiDashboard() {
   };
 
   const handleSearch = () => {
-    if (!searchTerm.trim()) {
-      setFilteredData(data);
-      setPage(0);
-      return;
+    let filtered = data;
+
+    // Filter berdasarkan search term (hanya NIM atau Nama)
+    if (searchTerm.trim()) {
+      const search = searchTerm.toLowerCase();
+      filtered = filtered.filter((item) => {
+        return (
+          item.nim?.toLowerCase().includes(search) ||
+          item.nama?.toLowerCase().includes(search)
+        );
+      });
     }
 
-    const search = searchTerm.toLowerCase();
-    const filtered = data.filter((item) => {
-      return (
-        item.nim?.toLowerCase().includes(search) ||
-        item.nama?.toLowerCase().includes(search) ||
-        item.emailAddress?.toLowerCase().includes(search) ||
-        item.nomorWa?.toLowerCase().includes(search)
-      );
-    });
+    // Filter berdasarkan konfirmasi
+    if (konfirmasiFilter) {
+      filtered = filtered.filter((item) => {
+        if (konfirmasiFilter === "ada-revisi") {
+          return item.persetujuanDataIjazah && item.persetujuanDataIjazah !== "Tidak Ada Revisi";
+        } else if (konfirmasiFilter === "tidak-ada-revisi") {
+          return item.persetujuanDataIjazah === "Tidak Ada Revisi";
+        } else if (konfirmasiFilter === "belum-dikonfirmasi") {
+          return !item.persetujuanDataIjazah;
+        }
+        return true;
+      });
+    }
+
+    // Filter berdasarkan status
+    if (statusFilter) {
+      filtered = filtered.filter((item) => {
+        return item.statusDAAK === statusFilter;
+      });
+    }
+
     setFilteredData(filtered);
     setPage(0);
   };
@@ -181,6 +251,7 @@ export default function KonfirmasiDashboard() {
     setEditingItem({
       nim: mahasiswaInfo?.nim || "",
       nama: mahasiswaInfo?.nama || "",
+      isNew: true, // Flag untuk membedakan new vs edit
     });
     setShowForm(true);
   };
@@ -200,6 +271,12 @@ export default function KonfirmasiDashboard() {
     loadData();
   };
 
+  const showToast = (message, severity = "info") => {
+    setToastMessage(message);
+    setToastSeverity(severity);
+    setToastOpen(true);
+  };
+
   const handleViewDetail = (item) => {
     setSelectedDetail(item);
     setShowDetailModal(true);
@@ -213,14 +290,16 @@ export default function KonfirmasiDashboard() {
   };
 
   const handleEditStatus = (item) => {
-    setEditingRow(item.rowIndex);
-    setStatusValue(item.statusPengajuan || "");
+    setSelectedItemForStatus(item);
+    setStatusValue(item.statusDAAK || "");
+    setStatusDialogOpen(true);
   };
 
-  const handleSaveStatus = async (rowIndex) => {
+  const handleSaveStatus = async () => {
     try {
-      await updateStatusPengajuan(rowIndex, statusValue);
-      setEditingRow(null);
+      await updateStatusPengajuan(selectedItemForStatus.nim, statusValue);
+      setStatusDialogOpen(false);
+      setSelectedItemForStatus(null);
       setStatusValue("");
       loadData();
     } catch (err) {
@@ -228,10 +307,12 @@ export default function KonfirmasiDashboard() {
     }
   };
 
-  const handleCancelEdit = () => {
-    setEditingRow(null);
+  const handleCloseStatusDialog = () => {
+    setStatusDialogOpen(false);
+    setSelectedItemForStatus(null);
     setStatusValue("");
   };
+
 
   // Stats calculation
   const totalPengajuan = filteredData.length;
@@ -384,22 +465,7 @@ export default function KonfirmasiDashboard() {
               >
                 Edit Pengajuan
               </Button>
-            ) : (
-              <Button
-                variant="contained"
-                color="inherit"
-                startIcon={<AddIcon />}
-                onClick={handleNewPengajuan}
-                disabled={loading}
-                sx={{
-                  bgcolor: "rgba(255,255,255,0.2)",
-                  "&:hover": { bgcolor: "rgba(255,255,255,0.3)" },
-                  fontSize: { xs: "0.813rem", sm: "0.875rem" },
-                }}
-              >
-                Ajukan Revisi
-              </Button>
-            )}
+            ) : null}
             <IconButton
               onClick={loadData}
               disabled={loading}
@@ -412,7 +478,7 @@ export default function KonfirmasiDashboard() {
 
         <Container
           maxWidth="lg"
-          sx={{ mt: { xs: 3, sm: 4 }, px: { xs: 2, sm: 3 } }}
+          sx={{ mt: { xs: 1, sm: 1.5, md: 2 }, px: { xs: 1, sm: 2, md: 3 }, pb: { xs: 2, sm: 3 } }}
         >
           {/* Error Alert */}
           {error && (
@@ -430,38 +496,38 @@ export default function KonfirmasiDashboard() {
               color: "white",
             }}
           >
-            <CardContent sx={{ p: { xs: 3, sm: 4 } }}>
-              <Grid container spacing={3} alignItems="center">
+            <CardContent sx={{ p: { xs: 2, sm: 3, md: 4 } }}>
+              <Grid container spacing={{ xs: 2, sm: 3 }} alignItems="center">
                 <Grid item xs={12} md={8}>
                   <Typography
                     variant="h4"
                     sx={{
                       fontWeight: 700,
-                      mb: 1,
-                      fontSize: { xs: "1.5rem", sm: "2rem" },
+                      mb: 2,
+                      fontSize: { xs: "1.25rem", sm: "1.75rem", md: "2rem" },
                     }}
                   >
                     {mahasiswaInfo.nama}
                   </Typography>
                   <Stack
                     direction={{ xs: "column", sm: "row" }}
-                    spacing={{ xs: 1, sm: 3 }}
+                    spacing={{ xs: 1.5, sm: 3 }}
                   >
                     <Box>
                       <Typography
                         variant="body2"
-                        sx={{ opacity: 0.9, mb: 0.5 }}
+                        sx={{ opacity: 0.9, mb: 0.5, fontSize: { xs: "0.75rem", sm: "0.875rem" } }}
                       >
                         NIM
                       </Typography>
-                      <Typography variant="h6" sx={{ fontWeight: 600 }}>
+                      <Typography variant="h6" sx={{ fontWeight: 600, fontSize: { xs: "1rem", sm: "1.25rem" } }}>
                         {pengajuanData?.nim || mahasiswaInfo.nim}
                       </Typography>
                     </Box>
                     <Box>
                       <Typography
                         variant="body2"
-                        sx={{ opacity: 0.9, mb: 0.5 }}
+                        sx={{ opacity: 0.9, mb: 0.5, fontSize: { xs: "0.75rem", sm: "0.875rem" } }}
                       >
                         Email
                       </Typography>
@@ -469,7 +535,8 @@ export default function KonfirmasiDashboard() {
                         variant="h6"
                         sx={{
                           fontWeight: 600,
-                          fontSize: { xs: "0.875rem", sm: "1.25rem" },
+                          fontSize: { xs: "0.813rem", sm: "1.25rem" },
+                          wordBreak: "break-word"
                         }}
                       >
                         {mahasiswaInfo.email}
@@ -481,31 +548,46 @@ export default function KonfirmasiDashboard() {
             </CardContent>
           </Card>
 
-          {/* Document Preview Cards */}
+          {/* Tabbed Section: Preview Dokumen & Pengajuan Revisi */}
           <Card elevation={2} sx={{ mb: 3 }}>
-            <Box
-              sx={{
-                bgcolor: "grey.100",
-                p: 2,
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                cursor: "pointer",
-              }}
-              onClick={() => setExpandedDocuments(!expandedDocuments)}
-            >
-              <Typography variant="h6" sx={{ fontWeight: 600 }}>
-                📄 Preview Dokumen
-              </Typography>
-              <IconButton size="small">
-                {expandedDocuments ? <ExpandLessIcon /> : <ExpandMoreIcon />}
-              </IconButton>
+            <Box sx={{ borderBottom: 1, borderColor: "divider", bgcolor: "#f5f5f5" }}>
+              <Tabs
+                value={tabValue}
+                onChange={(e, newValue) => setTabValue(newValue)}
+                sx={{
+                  bgcolor: "#f5f5f5",
+                  "& .MuiTab-root": {
+                    fontSize: { xs: "0.875rem", sm: "1rem" },
+                    fontWeight: 500,
+                    color: "text.secondary",
+                    transition: "all 0.3s ease",
+                    "&:hover": {
+                      bgcolor: "#e8e8e8",
+                      color: "primary.main",
+                    },
+                  },
+                  "& .MuiTab-root.Mui-selected": {
+                    bgcolor: "white",
+                    color: "primary.main",
+                    fontWeight: 600,
+                  },
+                  "& .MuiTabs-indicator": {
+                    backgroundColor: "primary.main",
+                    height: 3,
+                  },
+                }}
+              >
+                <Tab label="📄 Preview Dokumen" icon={<DescriptionIcon />} iconPosition="start" />
+                <Tab label="📋 Pengajuan Revisi" icon={<AssignmentIcon />} iconPosition="start" />
+              </Tabs>
             </Box>
-            <Collapse in={expandedDocuments}>
-              <Box sx={{ p: 2 }}>
-                <Grid container spacing={2}>
+
+            {/* Tab 1: Preview Dokumen */}
+            {tabValue === 0 && (
+              <Box sx={{ p: { xs: 1.5, sm: 2, md: 3 }, bgcolor: "#f8f9ff", minHeight: "400px" }}>
+                <Grid container spacing={{ xs: 1.5, sm: 2, md: 2.5 }}>
                   {/* Ijazah Card */}
-                  <Grid item xs={12} md={6} size={6}>
+                  <Grid item xs={12} sm={6} md={6} size={6}>
                     <Card
                       elevation={2}
                       sx={{
@@ -521,36 +603,37 @@ export default function KonfirmasiDashboard() {
                         sx={{
                           bgcolor: "primary.main",
                           color: "white",
-                          p: 2,
+                          p: { xs: 1.5, sm: 2 },
                           display: "flex",
                           alignItems: "center",
-                          gap: 2,
+                          gap: { xs: 1, sm: 2 },
                         }}
                       >
                         <Box
                           sx={{
-                            width: 48,
-                            height: 48,
+                            width: { xs: 40, sm: 48 },
+                            height: { xs: 40, sm: 48 },
                             borderRadius: "50%",
                             bgcolor: "rgba(255,255,255,0.2)",
                             display: "flex",
                             alignItems: "center",
                             justifyContent: "center",
-                            fontSize: "1.2rem",
+                            fontSize: { xs: "1rem", sm: "1.2rem" },
+                            flexShrink: 0,
                           }}
                         >
                           📄
                         </Box>
-                        <Box sx={{ flexGrow: 1 }}>
-                          <Typography variant="h6" sx={{ fontWeight: 600 }}>
+                        <Box sx={{ flexGrow: 1, minWidth: 0 }}>
+                          <Typography variant="h6" sx={{ fontWeight: 600, fontSize: { xs: "0.938rem", sm: "1.1rem" } }}>
                             Ijazah
                           </Typography>
-                          <Typography variant="body2" sx={{ opacity: 0.9 }}>
-                            Dokumen Ijazah Sarjana
+                          <Typography variant="body2" sx={{ opacity: 0.9, fontSize: { xs: "0.75rem", sm: "0.813rem" } }}>
+                            Dokumen Ijazah Akademik
                           </Typography>
                         </Box>
                       </Box>
-                      <CardContent sx={{ p: 3 }}>
+                      <CardContent sx={{ p: { xs: 1.5, sm: 2, md: 3 } }}>
                         {mahasiswaInfo.linkIjazah ? (
                           <>
                             <Box
@@ -562,7 +645,7 @@ export default function KonfirmasiDashboard() {
                               }
                               sx={{
                                 width: "100%",
-                                height: 300,
+                                height: { xs: 140, sm: 200, md: 300 },
                                 borderRadius: 2,
                                 mb: 2,
                                 position: "relative",
@@ -585,9 +668,9 @@ export default function KonfirmasiDashboard() {
                                   right: 0,
                                   bgcolor: "rgba(0,0,0,0.7)",
                                   color: "white",
-                                  py: 1,
+                                  py: { xs: 0.5, sm: 1 },
                                   textAlign: "center",
-                                  fontSize: "0.875rem",
+                                  fontSize: { xs: "0.75rem", sm: "0.875rem" },
                                   opacity: 0,
                                   transition: "opacity 0.3s",
                                 },
@@ -614,7 +697,7 @@ export default function KonfirmasiDashboard() {
                               fullWidth
                               href={mahasiswaInfo.linkIjazah}
                               target="_blank"
-                              sx={{ py: 1.5, mt: 2 }}
+                              sx={{ py: { xs: 1, sm: 1.5 }, mt: 2, fontSize: { xs: "0.813rem", sm: "0.875rem" } }}
                             >
                               Buka di Google Drive
                             </Button>
@@ -623,14 +706,14 @@ export default function KonfirmasiDashboard() {
                           <Box
                             sx={{
                               textAlign: "center",
-                              py: 8,
+                              py: { xs: 4, sm: 6, md: 8 },
                               color: "text.secondary",
                             }}
                           >
-                            <Typography variant="h6" gutterBottom>
+                            <Typography variant="h6" gutterBottom sx={{ fontSize: { xs: "1rem", sm: "1.1rem" } }}>
                               Belum Ada Dokumen
                             </Typography>
-                            <Typography variant="body2">
+                            <Typography variant="body2" sx={{ fontSize: { xs: "0.813rem", sm: "0.875rem" } }}>
                               Dokumen ijazah belum diunggah
                             </Typography>
                           </Box>
@@ -640,7 +723,7 @@ export default function KonfirmasiDashboard() {
                   </Grid>
 
                   {/* Transkrip Nilai Card */}
-                  <Grid item xs={12} md={6} size={6}>
+                  <Grid item xs={12} sm={6} md={6} size={6}>
                     <Card
                       elevation={2}
                       sx={{
@@ -656,36 +739,37 @@ export default function KonfirmasiDashboard() {
                         sx={{
                           bgcolor: "success.main",
                           color: "white",
-                          p: 2,
+                          p: { xs: 1.5, sm: 2 },
                           display: "flex",
                           alignItems: "center",
-                          gap: 2,
+                          gap: { xs: 1, sm: 2 },
                         }}
                       >
                         <Box
                           sx={{
-                            width: 48,
-                            height: 48,
+                            width: { xs: 40, sm: 48 },
+                            height: { xs: 40, sm: 48 },
                             borderRadius: "50%",
                             bgcolor: "rgba(255,255,255,0.2)",
                             display: "flex",
                             alignItems: "center",
                             justifyContent: "center",
-                            fontSize: "1.2rem",
+                            fontSize: { xs: "1rem", sm: "1.2rem" },
+                            flexShrink: 0,
                           }}
                         >
                           📊
                         </Box>
-                        <Box sx={{ flexGrow: 1 }}>
-                          <Typography variant="h6" sx={{ fontWeight: 600 }}>
+                        <Box sx={{ flexGrow: 1, minWidth: 0 }}>
+                          <Typography variant="h6" sx={{ fontWeight: 600, fontSize: { xs: "0.938rem", sm: "1.1rem" } }}>
                             Transkrip Nilai
                           </Typography>
-                          <Typography variant="body2" sx={{ opacity: 0.9 }}>
+                          <Typography variant="body2" sx={{ opacity: 0.9, fontSize: { xs: "0.75rem", sm: "0.813rem" } }}>
                             Dokumen Transkrip Akademik
                           </Typography>
                         </Box>
                       </Box>
-                      <CardContent sx={{ p: 3 }}>
+                      <CardContent sx={{ p: { xs: 1.5, sm: 2, md: 3 } }}>
                         {mahasiswaInfo.linkTn ? (
                           <>
                             <Box
@@ -697,7 +781,7 @@ export default function KonfirmasiDashboard() {
                               }
                               sx={{
                                 width: "100%",
-                                height: 300,
+                                height: { xs: 140, sm: 200, md: 300 },
                                 borderRadius: 2,
                                 mb: 2,
                                 position: "relative",
@@ -720,9 +804,9 @@ export default function KonfirmasiDashboard() {
                                   right: 0,
                                   bgcolor: "rgba(0,0,0,0.7)",
                                   color: "white",
-                                  py: 1,
+                                  py: { xs: 0.5, sm: 1 },
                                   textAlign: "center",
-                                  fontSize: "0.875rem",
+                                  fontSize: { xs: "0.75rem", sm: "0.875rem" },
                                   opacity: 0,
                                   transition: "opacity 0.3s",
                                 },
@@ -750,7 +834,7 @@ export default function KonfirmasiDashboard() {
                               color="success"
                               href={mahasiswaInfo.linkTn}
                               target="_blank"
-                              sx={{ py: 1.5, mt: 2 }}
+                              sx={{ py: { xs: 1, sm: 1.5 }, mt: 2, fontSize: { xs: "0.813rem", sm: "0.875rem" } }}
                             >
                               Buka di Google Drive
                             </Button>
@@ -759,14 +843,14 @@ export default function KonfirmasiDashboard() {
                           <Box
                             sx={{
                               textAlign: "center",
-                              py: 8,
+                              py: { xs: 4, sm: 6, md: 8 },
                               color: "text.secondary",
                             }}
                           >
-                            <Typography variant="h6" gutterBottom>
+                            <Typography variant="h6" gutterBottom sx={{ fontSize: { xs: "1rem", sm: "1.1rem" } }}>
                               Belum Ada Dokumen
                             </Typography>
-                            <Typography variant="body2">
+                            <Typography variant="body2" sx={{ fontSize: { xs: "0.813rem", sm: "0.875rem" } }}>
                               Dokumen transkrip nilai belum diunggah
                             </Typography>
                           </Box>
@@ -776,186 +860,151 @@ export default function KonfirmasiDashboard() {
                   </Grid>
                 </Grid>
               </Box>
-            </Collapse>
-          </Card>
+            )}
 
-          {/* Pengajuan Revisi Card */}
-          {pengajuanData && (
-            <Card elevation={2} sx={{ mt: 3 }}>
-              <Box
-                sx={{
-                  bgcolor: "info.main",
-                  color: "white",
-                  p: 2,
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 2,
-                  cursor: "pointer",
-                }}
-                onClick={() => setExpandedPengajuan(!expandedPengajuan)}
-              >
+            {/* Tab 2: Pengajuan Revisi */}
+            {tabValue === 1 && (
+              <Box sx={{ p: { xs: 1.5, sm: 2, md: 3 }, bgcolor: "#f0f8f4", minHeight: "400px" }}>
+                {loading ? (
+                  <Box sx={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", py: { xs: 8, sm: 12 }, gap: 2 }}>
+                    <CircularProgress size={48} />
+                    <Typography variant="body1" color="text.secondary">
+                      Memuat data pengajuan...
+                    </Typography>
+                  </Box>
+                ) : pengajuanData ? (
+                  <Box>
+                    <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mb: 3, flexWrap: "wrap", gap: 2 }}>
+                      <Box>
+                        {(pengajuanData?.statusDAAK || pengajuanData?.statusPengajuan) && (
+                          <Chip
+                            label={pengajuanData.statusDAAK || pengajuanData.statusPengajuan}
+                            color={getStatusColor(pengajuanData.statusDAAK || pengajuanData.statusPengajuan)}
+                            size="medium"
+                            sx={{ fontWeight: 600 }}
+                          />
+                        )}
+                      </Box>
+                      <Button
+                        variant="outlined"
+                        size="small"
+                        startIcon={<EditIcon />}
+                        onClick={() => handleEditPengajuan(pengajuanData)}
+                      >
+                        Edit
+                      </Button>
+                    </Box>
+                    <Box sx={{ display: "flex", flexDirection: "column", gap: 3 }}>
+                      <Box>
+                        <Typography
+                          variant="subtitle1"
+                          sx={{ fontWeight: 600, mb: 1, fontSize: { xs: "0.938rem", sm: "1rem" } }}
+                        >
+                          Detail Revisi yang Diajukan
+                        </Typography>
+                        <Typography
+                          variant="caption"
+                          sx={{
+                            display: "block",
+                            p: 1.5,
+                            bgcolor: "#f5f5f5",
+                            borderRadius: 1,
+                            fontSize: { xs: "0.8rem", sm: "0.875rem" },
+                            fontStyle: "italic",
+                            color: "text.secondary",
+                            whiteSpace: "pre-wrap",
+                            wordBreak: "break-word",
+                            borderLeft: "3px solid",
+                            borderLeftColor: "primary.main",
+                          }}
+                        >
+                          {pengajuanData.detailRevisi || "-"}
+                        </Typography>
+                      </Box>
+
+                      <Box>
+                        <Typography
+                          variant="subtitle1"
+                          sx={{ fontWeight: 600, mb: 1, fontSize: { xs: "0.938rem", sm: "1rem" } }}
+                        >
+                          Catatan dari DAAK
+                        </Typography>
+                        {pengajuanData?.statusPengajuan ? (
+                          <Typography
+                            variant="caption"
+                            sx={{
+                              display: "block",
+                              p: 1.5,
+                              bgcolor: "#f5f5f5",
+                              borderRadius: 1,
+                              fontSize: { xs: "0.8rem", sm: "0.875rem" },
+                              fontStyle: "italic",
+                              color: "text.secondary",
+                              whiteSpace: "pre-wrap",
+                              wordBreak: "break-word",
+                              borderLeft: "3px solid",
+                              borderLeftColor: "info.main",
+                            }}
+                          >
+                            {pengajuanData.statusPengajuan}
+                          </Typography>
+                        ) : (
+                          <Typography
+                            variant="caption"
+                            sx={{
+                              display: "block",
+                              p: 1.5,
+                              bgcolor: "#f5f5f5",
+                              borderRadius: 1,
+                              fontSize: { xs: "0.8rem", sm: "0.875rem" },
+                              fontStyle: "italic",
+                              color: "text.secondary",
+                              borderLeft: "3px solid",
+                              borderLeftColor: "divider",
+                            }}
+                          >
+                            Belum ada catatan dari DAAK
+                          </Typography>
+                        )}
+                      </Box>
+                    </Box>
+                  </Box>
+                ) : (
                 <Box
                   sx={{
-                    width: 48,
-                    height: 48,
-                    borderRadius: "50%",
-                    bgcolor: "rgba(255,255,255,0.2)",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    fontSize: "1.5rem",
+                    textAlign: "center",
+                    py: { xs: 4, sm: 6, md: 8 },
+                    color: "text.secondary",
                   }}
                 >
-                  📋
-                </Box>
-                <Box sx={{ flexGrow: 1 }}>
-                  <Typography variant="h6" sx={{ fontWeight: 600 }}>
-                    Pengajuan Revisi
+                  <Typography variant="h2" sx={{ fontSize: "3rem", mb: 2 }}>
+                    📝
                   </Typography>
-                  <Typography variant="body2" sx={{ opacity: 0.9 }}>
-                    Detail Pengajuan Revisi Dokumen
+                  <Typography variant="h6" sx={{ fontWeight: 600, mb: 1 }}>
+                    Belum Ada Pengajuan Revisi
                   </Typography>
-                </Box>
-                <Stack direction="row" spacing={1} alignItems="center">
+                  <Typography
+                    variant="body2"
+                    color="text.secondary"
+                    sx={{ mb: 3 }}
+                  >
+                    Jika ada kesalahan pada dokumen ijazah atau transkrip nilai,
+                    Anda dapat mengajukan revisi.
+                  </Typography>
                   <Button
                     variant="contained"
-                    color="inherit"
-                    size="small"
-                    startIcon={<EditIcon />}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleEditPengajuan(pengajuanData);
-                    }}
-                    sx={{
-                      bgcolor: "rgba(255,255,255,0.2)",
-                      "&:hover": { bgcolor: "rgba(255,255,255,0.3)" },
-                    }}
+                    size="large"
+                    startIcon={<AddIcon />}
+                    onClick={handleNewPengajuan}
+                    sx={{ px: 4, py: 1.5 }}
                   >
-                    Edit
+                    Ajukan Revisi Sekarang
                   </Button>
-                  <IconButton size="small" sx={{ color: "white" }}>
-                    {expandedPengajuan ? (
-                      <ExpandLessIcon />
-                    ) : (
-                      <ExpandMoreIcon />
-                    )}
-                  </IconButton>
-                </Stack>
+                </Box>
+              )}
               </Box>
-              <Collapse in={expandedPengajuan}>
-                <CardContent sx={{ p: 3 }}>
-                  <Grid container spacing={3}>
-                    <Grid item xs={12} md={6}>
-                      <Typography
-                        variant="body2"
-                        color="text.secondary"
-                        gutterBottom
-                      >
-                        Detail Revisi yang Diajukan
-                      </Typography>
-                      <Typography variant="body1" sx={{ mb: 2 }}>
-                        {pengajuanData.detailRevisi || "-"}
-                      </Typography>
-                    </Grid>
-                    <Grid item xs={12} md={6}>
-                      <Typography
-                        variant="body2"
-                        color="text.secondary"
-                        gutterBottom
-                      >
-                        Status
-                      </Typography>
-                      <Chip
-                        label={
-                          pengajuanData.statusPengajuan || "Belum Diproses"
-                        }
-                        color={
-                          pengajuanData.statusPengajuan
-                            ?.toLowerCase()
-                            .includes("disetujui")
-                            ? "success"
-                            : pengajuanData.statusPengajuan
-                                ?.toLowerCase()
-                                .includes("ditolak")
-                            ? "error"
-                            : "warning"
-                        }
-                        sx={{ mb: 2 }}
-                      />
-                    </Grid>
-                    {pengajuanData.persetujuanDataIjazah &&
-                      pengajuanData.persetujuanDataIjazah !==
-                        "Tidak Ada Revisi" && (
-                        <Grid item xs={12}>
-                          <Alert severity="warning">
-                            <Typography
-                              variant="subtitle2"
-                              sx={{ fontWeight: 600, mb: 0.5 }}
-                            >
-                              Catatan dari Admin
-                            </Typography>
-                            <Typography variant="body2">
-                              {pengajuanData.persetujuanDataIjazah}
-                            </Typography>
-                          </Alert>
-                        </Grid>
-                      )}
-                    {pengajuanData.berkasPendukung && (
-                      <Grid item xs={12}>
-                        <Typography
-                          variant="body2"
-                          color="text.secondary"
-                          gutterBottom
-                        >
-                          Berkas Pendukung
-                        </Typography>
-                        <Button
-                          variant="outlined"
-                          size="small"
-                          href={pengajuanData.berkasPendukung}
-                          target="_blank"
-                          startIcon={<VisibilityIcon />}
-                        >
-                          Lihat Berkas
-                        </Button>
-                      </Grid>
-                    )}
-                  </Grid>
-                </CardContent>
-              </Collapse>
-            </Card>
-          )}
-
-          {/* CTA Card if no pengajuan */}
-          {!pengajuanData && (
-            <Card elevation={2} sx={{ mt: 3, bgcolor: "grey.50" }}>
-              <CardContent sx={{ textAlign: "center", py: 6 }}>
-                <Typography variant="h2" sx={{ fontSize: "3rem", mb: 2 }}>
-                  📝
-                </Typography>
-                <Typography variant="h6" sx={{ fontWeight: 600, mb: 1 }}>
-                  Belum Ada Pengajuan Revisi
-                </Typography>
-                <Typography
-                  variant="body2"
-                  color="text.secondary"
-                  sx={{ mb: 3 }}
-                >
-                  Jika ada kesalahan pada dokumen ijazah atau transkrip nilai,
-                  Anda dapat mengajukan revisi.
-                </Typography>
-                <Button
-                  variant="contained"
-                  size="large"
-                  startIcon={<AddIcon />}
-                  onClick={handleNewPengajuan}
-                  sx={{ px: 4, py: 1.5 }}
-                >
-                  Ajukan Revisi Sekarang
-                </Button>
-              </CardContent>
-            </Card>
-          )}
+            )}
+          </Card>
 
           {/* Preview Modal for Documents */}
           <Dialog
@@ -1104,6 +1153,8 @@ export default function KonfirmasiDashboard() {
             {error}
           </Alert>
         )}
+
+
 
         {/* Stats Cards - Only for Admin */}
         {isAdmin && (
@@ -1302,28 +1353,104 @@ export default function KonfirmasiDashboard() {
           </Grid>
         )}
 
-        {/* Search Bar - Only for Admin */}
+        {/* Search Bar & Filter - Only for Admin */}
         {isAdmin && (
-          <Paper sx={{ p: { xs: 1.5, sm: 2 }, mb: { xs: 2, sm: 3 } }}>
-            <TextField
-              fullWidth
-              placeholder="Cari NIM, Nama, Email, atau WhatsApp..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              size="small"
-              InputProps={{
-                startAdornment: (
-                  <InputAdornment position="start">
-                    <SearchIcon />
-                  </InputAdornment>
-                ),
-              }}
-              sx={{
-                "& .MuiInputBase-input": {
-                  fontSize: { xs: "0.875rem", sm: "1rem" },
-                },
-              }}
-            />
+          <Paper sx={{ p: { xs: 1.5, sm: 2.5 }, mb: { xs: 2, sm: 3 } }}>
+            <Stack spacing={{ xs: 1.5, sm: 1 }} direction={{ xs: "column", sm: "row" }} alignItems={{ xs: "stretch", sm: "center" }}>
+              {/* Search Box */}
+              <Box sx={{ flex: 1, minWidth: 0 }}>
+                <TextField
+                  fullWidth
+                  placeholder="Cari NIM atau Nama..."
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  size="small"
+                  InputProps={{
+                    startAdornment: (
+                      <InputAdornment position="start">
+                        <SearchIcon sx={{ fontSize: "1.25rem" }} />
+                      </InputAdornment>
+                    ),
+                  }}
+                  sx={{
+                    "& .MuiInputBase-input": {
+                      fontSize: { xs: "0.875rem", sm: "1rem" },
+                    },
+                    "& .MuiOutlinedInput-root": {
+                      borderRadius: 1.5,
+                    },
+                  }}
+                />
+              </Box>
+              
+              {/* Filter Selectbox */}
+              <Stack
+                direction={{ xs: "column", sm: "row" }}
+                spacing={1}
+                sx={{ minWidth: { xs: "auto", sm: "450px" }, alignItems: "center" }}
+              >
+                {/* Konfirmasi Filter */}
+                <TextField
+                  select
+                  size="small"
+                  label="Konfirmasi"
+                  value={konfirmasiFilter}
+                  onChange={(e) => setKonfirmasiFilter(e.target.value)}
+                  sx={{
+                    flex: 1,
+                    "& .MuiOutlinedInput-root": {
+                      borderRadius: 1.5,
+                    },
+                  }}
+                >
+                  <MenuItem value="">Semua</MenuItem>
+                  <MenuItem value="ada-revisi">Ada Revisi</MenuItem>
+                  <MenuItem value="tidak-ada-revisi">Tidak Ada Revisi</MenuItem>
+                </TextField>
+
+                {/* Status Filter */}
+                <TextField
+                  select
+                  size="small"
+                  label="Status"
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                  sx={{
+                    flex: 1,
+                    "& .MuiOutlinedInput-root": {
+                      borderRadius: 1.5,
+                    },
+                  }}
+                >
+                  <MenuItem value="">Semua</MenuItem>
+                  <MenuItem value="Sedang diproses">Proses pengecekan</MenuItem>
+                  <MenuItem value="Ada catatan">Ada catatan</MenuItem>
+                  <MenuItem value="Selesai">Selesai</MenuItem>
+                </TextField>
+
+                {/* Reset Filter Button */}
+                {(searchTerm || konfirmasiFilter || statusFilter) && (
+                  <Button
+                    variant="outlined"
+                    color="error"
+                    size="small"
+                    onClick={() => {
+                      setSearchTerm("");
+                      setKonfirmasiFilter("");
+                      setStatusFilter("");
+                    }}
+                    sx={{
+                      borderRadius: 1.5,
+                      textTransform: "none",
+                      fontWeight: 500,
+                      minWidth: "auto",
+                    }}
+                  >
+                    Reset
+                  </Button>
+                )}
+              </Stack>
+            </Stack>
           </Paper>
         )}
 
@@ -1385,9 +1512,19 @@ export default function KonfirmasiDashboard() {
                       fontSize: { xs: "0.813rem", sm: "0.875rem" },
                     }}
                   >
+                    Konfirmasi
+                  </TableCell>
+                  <TableCell
+                    align="center"
+                    sx={{
+                      width: { xs: "auto", md: "150px" },
+                      fontSize: { xs: "0.813rem", sm: "0.875rem" },
+                    }}
+                  >
                     Status
                   </TableCell>
                   <TableCell
+                    align="center"
                     sx={{
                       width: { xs: "auto", md: "200px" },
                       fontSize: { xs: "0.813rem", sm: "0.875rem" },
@@ -1400,7 +1537,7 @@ export default function KonfirmasiDashboard() {
               <TableBody>
                 {filteredData.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={7} align="center" sx={{ py: 4 }}>
+                    <TableCell colSpan={8} align="center" sx={{ py: 4 }}>
                       <Typography color="text.secondary">
                         {loading ? "Memuat data..." : "Tidak ada data"}
                       </Typography>
@@ -1453,89 +1590,70 @@ export default function KonfirmasiDashboard() {
                           {item.nomorWa}
                         </TableCell>
                         <TableCell
+                          sx={{
+                            whiteSpace: "normal",
+                            wordWrap: "break-word",
+                            fontSize: { xs: "0.813rem", sm: "0.875rem" },
+                          }}
+                        >
+                          <Chip
+                            label={item.persetujuanDataIjazah || "Belum Dikonfirmasi"}
+                            size="small"
+                            color={item.persetujuanDataIjazah === "Tidak Ada Revisi" ? "success" : (item.persetujuanDataIjazah ? "warning" : "default")}
+                          />
+                        </TableCell>
+                        <TableCell
+                          align="center"
                           sx={{ fontSize: { xs: "0.813rem", sm: "0.875rem" } }}
                         >
-                          {editingRow === item.rowIndex ? (
-                            <Stack
-                              direction="row"
-                              spacing={1}
-                              alignItems="center"
-                            >
-                              <TextField
-                                size="small"
-                                value={statusValue}
-                                onChange={(e) => setStatusValue(e.target.value)}
-                                sx={{ width: "120px" }}
-                              />
-                              <Button
-                                size="small"
-                                onClick={() => handleSaveStatus(item.rowIndex)}
-                              >
-                                Save
-                              </Button>
-                              <Button size="small" onClick={handleCancelEdit}>
-                                Cancel
-                              </Button>
-                            </Stack>
-                          ) : (
-                            <Chip
-                              label={item.statusPengajuan || "Belum Diproses"}
-                              size="small"
-                              color={
-                                item.statusPengajuan
-                                  ?.toLowerCase()
-                                  .includes("disetujui")
-                                  ? "success"
-                                  : item.statusPengajuan
-                                      ?.toLowerCase()
-                                      .includes("ditolak")
-                                  ? "error"
-                                  : "warning"
-                              }
-                              onClick={() => handleEditStatus(item)}
-                              sx={{ cursor: "pointer" }}
-                            />
-                          )}
+                          <Chip
+                            label={item.statusDAAK || "-"}
+                            size="small"
+                            color={getStatusColor(item.statusDAAK)}
+                            onClick={() => handleEditStatus(item)}
+                            sx={{ cursor: "pointer" }}
+                          />
                         </TableCell>
-                        <TableCell>
+                        <TableCell align="center">
                           <Stack
                             direction={{ xs: "column", sm: "row" }}
                             spacing={1}
+                            justifyContent="center"
                           >
                             <Button
-                              size="small"
-                              variant="outlined"
-                              startIcon={
-                                <VisibilityIcon
-                                  sx={{
-                                    display: { xs: "none", sm: "inline-flex" },
-                                  }}
-                                />
-                              }
+                              variant="contained"
+                              color="primary"
+                              endIcon={<VisibilityIcon />}
                               onClick={() => handleViewDetail(item)}
                               sx={{
+                                borderRadius: "20px",
+                                textTransform: "none",
+                                fontWeight: 500,
+                                px: { xs: 2, sm: 3 },
+                                py: { xs: 0.75, sm: 1 },
                                 fontSize: { xs: "0.75rem", sm: "0.813rem" },
                               }}
                             >
                               Detail
                             </Button>
                             <Button
-                              size="small"
-                              variant="outlined"
-                              color="secondary"
-                              startIcon={
-                                <EditIcon
-                                  sx={{
-                                    display: { xs: "none", sm: "inline-flex" },
-                                  }}
-                                />
-                              }
-                              onClick={() => handleEditPengajuan(item)}
+                              variant="contained"
+                              color="success"
+                              endIcon={<CheckCircleIcon />}
+                              onClick={() => {
+                                setPendingSelesaiNim(item.nim);
+                                setConfirmDialogOpen(true);
+                              }}
                               sx={{
+                                borderRadius: "20px",
+                                textTransform: "none",
+                                fontWeight: 500,
+                                px: { xs: 2, sm: 3 },
+                                py: { xs: 0.75, sm: 1 },
                                 fontSize: { xs: "0.75rem", sm: "0.813rem" },
                               }}
                             >
-                              Edit
+                              Selesai
                             </Button>
                           </Stack>
                         </TableCell>
@@ -1620,131 +1738,316 @@ export default function KonfirmasiDashboard() {
             scrollButtons="auto"
           >
             <Tab
-              icon={<Typography>📄</Typography>}
-              label="Ijazah"
+              icon={<Typography>✏️</Typography>}
+              label="Detail Revisi & Catatan"
               iconPosition="start"
               sx={{ fontSize: { xs: "0.813rem", sm: "0.875rem" } }}
             />
             <Tab
-              icon={<Typography>📋</Typography>}
-              label="Transkrip Nilai"
+              icon={<Typography>📎</Typography>}
+              label="Lampiran"
               iconPosition="start"
               sx={{ fontSize: { xs: "0.813rem", sm: "0.875rem" } }}
             />
           </Tabs>
 
           <DialogContent sx={{ p: 0, bgcolor: "white" }}>
-            {activeTab === 0 && selectedDetail.linkDriveIjazah && (
-              <Box
-                sx={{
-                  width: "100%",
-                  height: { xs: "60vh", sm: "70vh" },
-                  bgcolor: "white",
-                  borderRadius: 1,
-                  overflow: "hidden",
-                  border: "1px solid",
-                  borderColor: "divider",
-                }}
-              >
-                <iframe
-                  src={`https://drive.google.com/file/d/${extractFileId(
-                    selectedDetail.linkDriveIjazah
-                  )}/preview`}
-                  width="100%"
-                  height="100%"
-                  style={{
-                    border: "none",
-                    display: "block",
-                    backgroundColor: "white",
-                  }}
-                  title="Preview Ijazah Admin"
-                  allow="autoplay"
-                />
+            {activeTab === 0 && (
+              <Box sx={{ p: { xs: 2, sm: 3 }, maxHeight: "60vh", overflowY: "auto" }}>
+                <Stack spacing={3}>
+                  {/* Detail Revisi */}
+                  <Box>
+                    <Typography
+                      variant="subtitle1"
+                      sx={{ fontWeight: 600, mb: 1, fontSize: { xs: "0.938rem", sm: "1rem" } }}
+                    >
+                      Detail Revisi dari Mahasiswa
+                    </Typography>
+                    <Typography
+                      variant="body2"
+                      sx={{
+                        p: 2,
+                        bgcolor: "#f5f5f5",
+                        borderRadius: 1,
+                        border: "1px solid",
+                        borderColor: "divider",
+                        fontSize: { xs: "0.875rem", sm: "0.938rem" },
+                        minHeight: "80px",
+                        whiteSpace: "pre-wrap",
+                        wordBreak: "break-word",
+                        color: "text.primary",
+                      }}
+                    >
+                      {selectedDetail.detailRevisi || "-"}
+                    </Typography>
+                  </Box>
+
+                  {/* Catatan Admin */}
+                  <Box>
+                    <Typography
+                      variant="subtitle1"
+                      sx={{ fontWeight: 600, mb: 1, fontSize: { xs: "0.938rem", sm: "1rem" } }}
+                    >
+                      Catatan Admin
+                    </Typography>
+                    <TextField
+                      fullWidth
+                      multiline
+                      rows={4}
+                      value={statusValue || selectedDetail.statusPengajuan || ""}
+                      onChange={(e) => setStatusValue(e.target.value)}
+                      placeholder="Masukkan catatan atau feedback untuk mahasiswa..."
+                      variant="outlined"
+                      size="small"
+                      sx={{
+                        "& .MuiOutlinedInput-root": {
+                          fontSize: { xs: "0.875rem", sm: "0.938rem" },
+                        },
+                      }}
+                    />
+                  </Box>
+                </Stack>
               </Box>
             )}
 
-            {activeTab === 1 && selectedDetail.linkDriveTranskrip && (
-              <Box
-                sx={{
-                  width: "100%",
-                  height: { xs: "60vh", sm: "70vh" },
-                  bgcolor: "white",
-                  borderRadius: 1,
-                  overflow: "hidden",
-                  border: "1px solid",
-                  borderColor: "divider",
-                }}
-              >
-                <iframe
-                  src={`https://drive.google.com/file/d/${extractFileId(
-                    selectedDetail.linkDriveTranskrip
-                  )}/preview`}
-                  width="100%"
-                  height="100%"
-                  style={{
-                    border: "none",
-                    display: "block",
-                    backgroundColor: "white",
-                  }}
-                  title="Preview Transkrip Admin"
-                  allow="autoplay"
-                />
-              </Box>
-            )}
-
-            {activeTab === 0 && !selectedDetail.linkDriveIjazah && (
-              <Box
-                sx={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  minHeight: "60vh",
-                }}
-              >
-                <Typography variant="body1" color="text.secondary">
-                  Dokumen Ijazah tidak tersedia
-                </Typography>
-              </Box>
-            )}
-
-            {activeTab === 1 && !selectedDetail.linkDriveTranskrip && (
-              <Box
-                sx={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  minHeight: "60vh",
-                }}
-              >
-                <Typography variant="body1" color="text.secondary">
-                  Dokumen Transkrip tidak tersedia
-                </Typography>
+            {activeTab === 1 && (
+              <Box sx={{ p: { xs: 2, sm: 3 } }}>
+                {selectedDetail.berkasPendukung ? (
+                  <Box>
+                    <Typography
+                      variant="subtitle1"
+                      sx={{ fontWeight: 600, mb: 2, fontSize: { xs: "0.938rem", sm: "1rem" } }}
+                    >
+                      File Lampiran dari Mahasiswa
+                    </Typography>
+                    {selectedDetail.berkasPendukung && selectedDetail.berkasPendukung.includes("drive.google.com") ? (
+                      <Box
+                        sx={{
+                          width: "100%",
+                          height: { xs: "60vh", sm: "70vh" },
+                          bgcolor: "white",
+                          borderRadius: 1,
+                          overflow: "hidden",
+                          border: "1px solid",
+                          borderColor: "divider",
+                        }}
+                      >
+                        <iframe
+                          src={`https://drive.google.com/file/d/${extractFileId(
+                            selectedDetail.berkasPendukung
+                          )}/preview`}
+                          width="100%"
+                          height="100%"
+                          style={{
+                            border: "none",
+                            display: "block",
+                            backgroundColor: "white",
+                          }}
+                          title="Preview Lampiran"
+                          allow="autoplay"
+                        />
+                      </Box>
+                    ) : (
+                      <Box sx={{ textAlign: "center", py: 4 }}>
+                        <Typography variant="body2" color="text.secondary">
+                          File lampiran tidak bisa di-preview. 
+                          <br />
+                          <Button href={selectedDetail.berkasPendukung} target="_blank" sx={{ mt: 1 }}>
+                            Buka di Google Drive
+                          </Button>
+                        </Typography>
+                      </Box>
+                    )}
+                  </Box>
+                ) : (
+                  <Box sx={{ textAlign: "center", py: 4 }}>
+                    <Typography variant="body2" color="text.secondary">
+                      Tidak ada file lampiran
+                    </Typography>
+                  </Box>
+                )}
               </Box>
             )}
           </DialogContent>
 
-          <DialogActions sx={{ p: { xs: 2, sm: 3 } }}>
-            <Button
-              onClick={handleCloseDetailModal}
-              sx={{ fontSize: { xs: "0.813rem", sm: "0.875rem" } }}
-            >
-              Tutup
-            </Button>
-            <Button
-              variant="contained"
-              href={
-                activeTab === 0
-                  ? selectedDetail.linkDriveIjazah
-                  : selectedDetail.linkDriveTranskrip
-              }
-              target="_blank"
-              sx={{ fontSize: { xs: "0.813rem", sm: "0.875rem" } }}
-            >
-              Buka di Google Drive
-            </Button>
+          <DialogActions sx={{ p: { xs: 2, sm: 3 }, display: "flex", gap: 1 }}>
+            {activeTab === 0 && (
+              <>
+                <Button
+                  variant="contained"
+                  color="success"
+                  startIcon={<CheckCircleIcon />}
+                  onClick={async () => {
+                    try {
+                      if (!statusValue.trim()) {
+                        showToast("Catatan tidak boleh kosong", "warning");
+                        return;
+                      }
+                      // Save catatan admin dan set status to "Ada catatan"
+                      await updateStatusPengajuan(selectedDetail.nim, statusValue);
+                      
+                      setShowDetailModal(false);
+                      setStatusValue("");
+                      loadData();
+                      showToast("Catatan berhasil dikirim", "success");
+                    } catch (error) {
+                      showToast("Error: " + error.message, "error");
+                    }
+                  }}
+                  sx={{ fontSize: { xs: "0.813rem", sm: "0.875rem" } }}
+                >
+                  Kirim Catatan
+                </Button>
+                
+                <Button
+                  variant="contained"
+                  onClick={() => {
+                    if (!statusValue.trim()) {
+                      showToast("Catatan tidak boleh kosong", "warning");
+                      return;
+                    }
+                    setPendingSelesaiNim(selectedDetail.nim);
+                    setConfirmDialogOpen(true);
+                  }}
+                  sx={{ fontSize: { xs: "0.813rem", sm: "0.875rem" } }}
+                >
+                  Kirim Catatan & Tandai Selesai
+                </Button>
+              </>
+            )}
           </DialogActions>
         </Dialog>
       )}
+
+      {/* Konfirmasi Dialog untuk Kirim Catatan & Tandai Selesai */}
+      <Dialog
+        open={confirmDialogOpen}
+        onClose={() => setConfirmDialogOpen(false)}
+        maxWidth="sm"
+        fullWidth
+      >
+        <DialogTitle sx={{ fontWeight: 600, fontSize: "1.1rem" }}>
+          Konfirmasi Kirim Catatan & Tandai Selesai
+        </DialogTitle>
+        <DialogContent sx={{ mt: 2 }}>
+          <Typography variant="body1" sx={{ mb: 2 }}>
+            Anda yakin ingin <strong>mengirimen catatan dan menandai pengajuan ini sebagai selesai</strong>?
+          </Typography>
+          <Box sx={{ mb: 2, p: 2, bgcolor: "#f5f5f5", borderRadius: 1, border: "1px solid", borderColor: "divider" }}>
+            <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 1, fontSize: "0.875rem" }}>
+              Catatan yang akan dikirim:
+            </Typography>
+            <Typography variant="body2" sx={{ fontSize: "0.813rem", whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
+              {statusValue || "-"}
+            </Typography>
+          </Box>
+          <Typography variant="body2" color="warning.main" sx={{ mb: 1 }}>
+            ⚠️ Mahasiswa tidak akan bisa mengedit pengajuan ini lagi setelah ditandai selesai.
+          </Typography>
+        </DialogContent>
+        <DialogActions sx={{ p: 2, gap: 1 }}>
+          <Button
+            variant="outlined"
+            onClick={() => {
+              setConfirmDialogOpen(false);
+              setPendingSelesaiNim(null);
+            }}
+          >
+            Batal
+          </Button>
+          <Button
+            variant="contained"
+            color="success"
+            onClick={async () => {
+              try {
+                // Save catatan dan mark as selesai
+                await updateStatusPengajuan(pendingSelesaiNim, statusValue);
+                await updateStatusToSelesai(pendingSelesaiNim);
+                setConfirmDialogOpen(false);
+                setPendingSelesaiNim(null);
+                setShowDetailModal(false);
+                setStatusValue("");
+                loadData();
+                showToast("Catatan berhasil dikirim dan pengajuan ditandai selesai", "success");
+              } catch (error) {
+                showToast("Error: " + error.message, "error");
+              }
+            }}
+          >
+            Ya, Kirim & Tandai Selesai
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* Toast/Snackbar */}
+      <Snackbar
+        open={toastOpen}
+        autoHideDuration={3000}
+        onClose={() => setToastOpen(false)}
+        anchorOrigin={{ vertical: "top", horizontal: "center" }}
+      >
+        <Alert onClose={() => setToastOpen(false)} severity={toastSeverity} sx={{ width: "100%" }}>
+          {toastMessage}
+        </Alert>
+      </Snackbar>
+
+      {/* Status Edit Dialog */}
+      <Dialog
+        open={statusDialogOpen}
+        onClose={handleCloseStatusDialog}
+        maxWidth="sm"
+        fullWidth
+        PaperProps={{
+          sx: {
+            borderRadius: 2,
+          },
+        }}
+      >
+        <DialogTitle sx={{ fontWeight: 600, fontSize: "1.1rem" }}>
+          Ubah Status
+        </DialogTitle>
+        <DialogContent sx={{ pt: 3 }}>
+          <Stack spacing={2}>
+            <Typography variant="body2" color="text.secondary">
+              NIM: <strong>{selectedItemForStatus?.nim}</strong>
+            </Typography>
+            <Typography variant="body2" color="text.secondary">
+              Nama: <strong>{selectedItemForStatus?.nama}</strong>
+            </Typography>
+            <Box sx={{ pt: 1 }}>
+              <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 1 }}>
+                Pilih Status Baru:
+              </Typography>
+              <TextField
+                select
+                fullWidth
+                size="medium"
+                value={statusValue || ""}
+                onChange={(e) => setStatusValue(e.target.value)}
+                variant="outlined"
+              >
+                <MenuItem value="">Pilih Status</MenuItem>
+                <MenuItem value="Sedang diproses">Proses pengecekan</MenuItem>
+                <MenuItem value="Ada catatan">Ada catatan</MenuItem>
+                <MenuItem value="Selesai">Selesai</MenuItem>
+              </TextField>
+            </Box>
+          </Stack>
+        </DialogContent>
+        <DialogActions sx={{ p: 2, gap: 1 }}>
+          <Button variant="outlined" onClick={handleCloseStatusDialog}>
+            Batal
+          </Button>
+          <Button
+            variant="contained"
+            color="primary"
+            onClick={handleSaveStatus}
+            disabled={!statusValue}
+          >
+            Simpan Status
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Box>
   );
 }

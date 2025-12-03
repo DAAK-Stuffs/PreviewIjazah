@@ -60,11 +60,16 @@ const PreviewModal = ({ mahasiswa, onClose }) => {
     <Dialog
       open={true}
       onClose={onClose}
-      maxWidth="lg"
+      maxWidth="md"
       fullWidth
-      fullScreen={window.innerWidth < 600}
+      fullScreen={window.innerWidth < 768}
       PaperProps={{
-        sx: { height: { xs: "100vh", sm: "90vh" } },
+        sx: { 
+          height: { xs: "100vh", sm: "100vh", md: "90vh" },
+          margin: { xs: 0, sm: 0, md: "auto" },
+          width: { xs: "100%", sm: "100%", md: "90%" },
+          maxHeight: { xs: "100vh", sm: "100vh", md: "90vh" },
+        },
       }}
     >
       <DialogTitle sx={{ p: { xs: 2, sm: 3 } }}>
@@ -131,10 +136,19 @@ const PreviewModal = ({ mahasiswa, onClose }) => {
         />
       </Tabs>
 
-      <DialogContent sx={{ p: { xs: 2, sm: 3 } }}>
-        {activeTab === 0 && (
-          <Box>
-            {ijazahUrl ? (
+      <DialogContent sx={{ 
+        p: { xs: 1.5, sm: 2, md: 3 },
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "center",
+        bgcolor: "transparent",
+        overflow: "auto"
+      }}>
+        <Box sx={{ width: "100%", maxWidth: { xs: "100%", sm: "100%", md: 1000 } }}>
+          {activeTab === 0 && (
+            <Box>
+              {ijazahUrl ? (
               <Box>
                 <Stack
                   direction={{ xs: "column", sm: "row" }}
@@ -172,9 +186,11 @@ const PreviewModal = ({ mahasiswa, onClose }) => {
                   variant="outlined"
                   sx={{
                     height: {
-                      xs: "calc(100vh - 300px)",
-                      sm: "calc(90vh - 280px)",
+                      xs: "350px",
+                      sm: "400px",
+                      md: "550px",
                     },
+                    width: "100%",
                     overflow: "hidden",
                     borderRadius: 2,
                   }}
@@ -229,7 +245,12 @@ const PreviewModal = ({ mahasiswa, onClose }) => {
                 <Paper
                   variant="outlined"
                   sx={{
-                    height: "calc(90vh - 280px)",
+                    height: {
+                      xs: "350px",
+                      sm: "400px",
+                      md: "550px",
+                    },
+                    width: "100%",
                     overflow: "hidden",
                     borderRadius: 2,
                   }}
@@ -254,6 +275,7 @@ const PreviewModal = ({ mahasiswa, onClose }) => {
             )}
           </Box>
         )}
+        </Box>
       </DialogContent>
     </Dialog>
   );
