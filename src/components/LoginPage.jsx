@@ -11,7 +11,6 @@ import {
 } from "@mui/material";
 import SchoolIcon from "@mui/icons-material/School";
 import PersonIcon from "@mui/icons-material/Person";
-import AdminPanelSettingsIcon from "@mui/icons-material/AdminPanelSettings";
 import { GoogleLogin } from "@react-oauth/google";
 import { useAuth } from "../contexts/AuthContext";
 
@@ -154,34 +153,6 @@ const LoginPage = () => {
                       </Typography>
                       <Typography variant="body2" color="text.secondary">
                         Login dengan email @students.amikom.ac.id
-                      </Typography>
-                    </Box>
-                  </Stack>
-                </CardContent>
-              </Card>
-
-              <Card variant="outlined">
-                <CardContent>
-                  <Stack direction="row" spacing={2} alignItems="center">
-                    <Box
-                      sx={{
-                        width: 48,
-                        height: 48,
-                        borderRadius: "50%",
-                        bgcolor: "primary.lighter",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                      }}
-                    >
-                      <AdminPanelSettingsIcon sx={{ color: "primary.main" }} />
-                    </Box>
-                    <Box>
-                      <Typography variant="subtitle1" fontWeight={600}>
-                        Admin
-                      </Typography>
-                      <Typography variant="body2" color="text.secondary">
-                        Login dengan email admin/dosen
                       </Typography>
                     </Box>
                   </Stack>
