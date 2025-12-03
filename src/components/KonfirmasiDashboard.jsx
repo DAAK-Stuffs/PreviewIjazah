@@ -216,11 +216,11 @@ export default function KonfirmasiDashboard() {
     if (konfirmasiFilter) {
       filtered = filtered.filter((item) => {
         if (konfirmasiFilter === "ada-revisi") {
-          return item.persetujuanDataIjazah && item.persetujuanDataIjazah !== "Tidak Ada Revisi";
+          return item.konfirmasiRevisi === "Ada Revisi";
         } else if (konfirmasiFilter === "tidak-ada-revisi") {
-          return item.persetujuanDataIjazah === "Tidak Ada Revisi";
+          return item.konfirmasiRevisi === "Tidak Ada Revisi";
         } else if (konfirmasiFilter === "belum-dikonfirmasi") {
-          return !item.persetujuanDataIjazah;
+          return !item.konfirmasiRevisi;
         }
         return true;
       });
@@ -317,7 +317,7 @@ export default function KonfirmasiDashboard() {
   // Stats calculation
   const totalPengajuan = filteredData.length;
   const adaRevisi = filteredData.filter(
-    (item) => item.persetujuanDataIjazah !== "Tidak Ada Revisi"
+    (item) => item.konfirmasiRevisi === "Ada Revisi"
   ).length;
   const menungguReview = filteredData.filter(
     (item) =>
@@ -1597,9 +1597,9 @@ export default function KonfirmasiDashboard() {
                           }}
                         >
                           <Chip
-                            label={item.persetujuanDataIjazah || "Belum Dikonfirmasi"}
+                            label={item.konfirmasiRevisi || "Belum Dikonfirmasi"}
                             size="small"
-                            color={item.persetujuanDataIjazah === "Tidak Ada Revisi" ? "success" : (item.persetujuanDataIjazah ? "warning" : "default")}
+                            color={item.konfirmasiRevisi === "Tidak Ada Revisi" ? "success" : (item.konfirmasiRevisi === "Ada Revisi" ? "warning" : "default")}
                           />
                         </TableCell>
                         <TableCell
@@ -1793,7 +1793,7 @@ export default function KonfirmasiDashboard() {
                     <TextField
                       fullWidth
                       multiline
-                      rows={4}
+                      rows={8}
                       value={statusValue || selectedDetail.statusPengajuan || ""}
                       onChange={(e) => setStatusValue(e.target.value)}
                       placeholder="Masukkan catatan atau feedback untuk mahasiswa..."
